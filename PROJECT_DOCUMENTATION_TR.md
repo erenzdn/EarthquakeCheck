@@ -1,289 +1,554 @@
-# EarthquakeCheck - Detayli Proje Dokumantasyonu
+# EarthquakeCheck — Teknik Özellikler ve Mimari Dokümantasyonu
 
-## 1) Projenin Amaci
-`EarthquakeCheck`, bina bilgilerini alarak deprem riski acisindan bir degerlendirme cikarmayi hedefleyen bir Spring Boot REST API projesidir. Mevcut durumda uygulama temel katmanlariyla (controller, service, repository, entity, DTO) kurulmus bir iskelet yapidadir; asil risk degerlendirme algoritmasi icin servis katmaninda yer ayrilmistir.
+## 1. Proje Özeti
 
-Bu yapi, deprem dayanikliligi degerlendirmesini adim adim gelistirmek icin uygun bir temel saglar:
-- API ile veri alma
-- Is kurallari/algoritma ile skorlama
-- Sonuc uretme ve kalicilastirma
-- Gerekirse frontend ve harita sistemleriyle entegre calisma
+**EarthquakeCheck**, bina bilgilerini (yapım yılı, kat sayısı, adres/koordinat) alarak deprem güvenliği açısından bir değerlendirme üreten bir **Spring Boot REST API** projesidir. TÜBİTAK kapsamında geliştirilmiştir.
 
----
+Uygulama şu temel işlevleri yerine getirir:
 
-## 2) Kullanilan Teknolojiler
+- Bina deprem güvenlik değerlendirmesi (A–F risk sınıfı ve güvenlik yüzdesi)
+- Adres → koordinat dönüşümü (geocoding)
+- Konuma göre PGA (Peak Ground Acceleration) verisi sorgulama
+- İletişim formu mesajlarının kaydı ve admin yönetimi
+- Admin yetkisiyle PGA verisi toplu içe aktarma (XLSX)
+- Üretim ortamında Docker + PostgreSQL + Nginx ile dağıtım
 
-## 2.1 Programlama Dili ve Platform
-- **Java 17**
-- **Spring Boot 3.4.5**
-- **Maven** (yapi ve bagimlilik yonetimi)
-
-## 2.2 Spring Modulleri
-- `spring-boot-starter-web`: REST endpointleri icin
-- `spring-boot-starter-validation`: girdi dogrulama icin (simdilik aktif validasyon anotasyonlari eklenmemis)
-- `spring-boot-starter-data-jpa`: ORM ve repository katmani
-- `spring-boot-starter-test`: test altyapisi
-- `spring-boot-devtools`: gelistirme kolayligi
-
-## 2.3 Veritabani
-- **H2 In-Memory Database**
-  - Baglanti: `jdbc:h2:mem:earthquakecheck`
-  - Uygulama kapaninca bellek verisi silinir (kalici saklama degildir).
-
-## 2.4 Yardimci Kutuphaneler
-- **Lombok** (`@Data` gibi anotasyonlarla boilerplate kod azaltma)
+Frontend ayrı bir repoda (`earthquake-check-frontend`, React) tutulur; bu repo yalnızca backend API'sini kapsar.
 
 ---
 
-## 3) Proje Mimarisi
-Proje katmanli bir yapi izler:
+## 2. Kullanılan Teknolojiler
 
-1. **Controller Katmani**
-   - HTTP isteklerini alir
-   - DTO ile service katmanina aktarir
-2. **Service Katmani**
-   - Is kurallari ve algoritma burada calisir
-3. **Repository Katmani**
-   - Sonuclarin/verilerin veritabani islemleri
-4. **Model/Entity Katmani**
-   - JPA ile tablo karsiligi veri siniflari
-5. **DTO Katmani**
-   - API giris/cikis veri tasima nesneleri
+### 2.1 Çekirdek Platform
 
-Bu ayirim sayesinde kod bakimi, test yazimi ve algoritma gelistirme daha duzenli yapilabilir.
+| Teknoloji | Sürüm / Not |
+|-----------|-------------|
+| **Java** | 17 |
+| **Spring Boot** | 3.4.5 |
+| **Maven** | Bağımlılık ve derleme yönetimi |
+| **Lombok** | Boilerplate kod azaltma (`@Data`, `@RequiredArgsConstructor`, `@Builder`) |
 
----
+### 2.2 Spring Modülleri
 
-## 4) Paket ve Sinif Bazli Detayli Dokum
+| Modül | Kullanım Amacı |
+|-------|----------------|
+| `spring-boot-starter-web` | REST API, servlet katmanı |
+| `spring-boot-starter-data-jpa` | ORM, repository katmanı |
+| `spring-boot-starter-validation` | Bean Validation (`@NotNull`, `@Min`, `@Max` vb.) |
+| `spring-boot-starter-security` | Yetkilendirme, admin token filtresi |
+| `spring-boot-starter-test` | Birim ve entegrasyon testleri |
+| `spring-boot-devtools` | Geliştirme profili (`dev`) |
 
-## 4.1 Uygulama Giris Noktasi
-- `EarthquakeCheckApplication`
-  - `@SpringBootApplication` ile Spring uygulamasini baslatir.
-  - Projenin bootstrapping sinifidir.
+### 2.3 Veritabanı ve Migrasyon
 
-## 4.2 Controller Katmani
-- `controller/BuildingController`
-  - Base path: `/api/building`
-  - Endpoint: `POST /evaluate`
-  - Girdi: `BuildingRequest` (JSON)
-  - Cikti: `EvaluationResult` (JSON)
-  - `@CrossOrigin(origins = "*")` ile tum originlere aciktir.
+| Teknoloji | Kullanım Amacı |
+|-----------|----------------|
+| **PostgreSQL 15** | Kalıcı veri saklama (dev ve prod) |
+| **Flyway** | Şema migrasyonları (`db/migration/V1`–`V5`) |
+| **Hibernate** | JPA implementasyonu; `ddl-auto=validate` |
 
-### Davranis
-Controller sadece istegi alip `EvaluationService`'e iletir. Is kurali controller'da tutulmamis; bu dogru bir ayrimdir.
+### 2.4 Güvenlik ve Performans
 
-## 4.3 Service Katmani
-- `service/EvaluationService`
-  - `evaluateBuilding(BuildingRequest request)` metod kontratini tanimlar.
+| Kütüphane | Kullanım Amacı |
+|-----------|----------------|
+| **Bucket4j** (`bucket4j_jdk17-core` 8.14) | IP tabanlı rate limiting (token bucket) |
+| **Caffeine** | Rate limit bucket önbelleği |
+| **Spring Security** | Stateless güvenlik zinciri, rol tabanlı erişim |
 
-- `service/impl/EvaluationServiceImpl`
-  - Servis implementasyonu bulunur.
-  - Mevcut durumda `return null` doner.
-  - Kod icinde PGA alma, siniflandirma ve degerlendirme algoritmasi eklenecegi belirtilmis.
+### 2.5 API Dokümantasyonu ve Veri İşleme
 
-### Teknik Yorum
-Bu sinif projenin asil zeka katmanidir. Deprem risk algoritmasi burada isleyecek sekilde tasarlanmistir.
+| Kütüphane | Kullanım Amacı |
+|-----------|----------------|
+| **springdoc-openapi** 2.8.9 | Swagger UI / OpenAPI (dev'de açık, prod'da kapalı) |
+| **Apache POI** 5.4.1 | XLSX dosyası okuma (PGA veri import) |
 
-## 4.4 DTO Katmani
-- `DTO/BuildingRequest`
-  - Alanlar:
-    - `yearBuilt` (int)
-    - `floorCount` (int)
-  - API'den gelen girdi modelidir.
+### 2.6 Dağıtım ve Altyapı
 
-- `DTO/EvaluationResult`
-  - Alanlar:
-    - `id` (Long)
-    - `result` (String)
-    - `message` (String)
-  - Hem API cikisi hem de JPA entity olarak kullanilmistir.
+| Teknoloji | Kullanım Amacı |
+|-----------|----------------|
+| **Docker** | Çok aşamalı imaj derleme (`Dockerfile`) |
+| **Docker Compose** | `db`, `app`, `frontend` servis orkestrasyonu |
+| **Nginx** | Reverse proxy, `/api/` → backend, `/` → frontend |
+| **Cloudflare** | `CF-Connecting-IP` başlığı ile gerçek istemci IP'si |
 
-### Teknik Yorum
-`EvaluationResult` sinifinin hem DTO hem entity amaciyla kullanilmasi kucuk projelerde hiz kazandirir; ancak buyudukce API modeli ile veritabani modeli ayrilmasi daha temiz bir mimari saglar.
+### 2.7 Harici Servisler
 
-## 4.5 Model Katmani
-- `model/Building`
-  - JPA entity
-  - Alanlar:
-    - `id`
-    - `address`
-    - `yearBuilt`
-    - `buildingType`
-    - `latitude`
-    - `longitude`
-
-### Teknik Yorum
-Bu entity su an endpoint akisinda aktif kullanilmiyor; ileride bina kaydi, konum bazli analiz ve tarihsel takip icin kritik olabilir.
-
-## 4.6 Repository Katmani
-- `repository/EvaluationResultRepository`
-  - `JpaRepository<EvaluationResult, Long>`
-  - Sonuclarin veritabani islemlerini saglar.
-  - Mevcut akista servis tarafinda henuz kullanilmiyor.
-
-## 4.7 Test Katmani
-- `EarthquakeCheckApplicationTests`
-  - Sadece `contextLoads` testi var.
-  - Bu test uygulamanin Spring context'inin acildigini dogrular.
+| Servis | Kullanım Amacı |
+|--------|----------------|
+| **Nominatim (OpenStreetMap)** | Türkiye odaklı adres → koordinat geocoding |
 
 ---
 
-## 5) API Dokumantasyonu
+## 3. Mimari Yapı
 
-## 5.1 Endpoint
-- **Method:** `POST`
-- **URL:** `http://localhost:8081/api/building/evaluate`
-- **Content-Type:** `application/json`
+### 3.1 Genel Mimari
 
-## 5.2 Ornek Request
+Proje **katmanlı mimari (Layered Architecture)** ve **domain odaklı paketleme** prensiplerini izler:
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    İstemci (React SPA)                   │
+└──────────────────────────┬──────────────────────────────┘
+                           │ HTTPS
+┌──────────────────────────▼──────────────────────────────┐
+│              Nginx Gateway (reverse proxy)               │
+│         /api/* → app:8081    / → frontend:80             │
+└──────────────────────────┬──────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────┐
+│                   Spring Boot Uygulaması                 │
+│  ┌─────────────┐  ┌──────────────┐  ┌────────────────┐  │
+│  │  Filter     │  │  Controller  │  │  Global        │  │
+│  │  (RateLimit │→ │  (REST API)  │→ │  Exception     │  │
+│  │  + Security)│  └──────┬───────┘  │  Handler       │  │
+│  └─────────────┘         │          └────────────────┘  │
+│                    ┌─────▼──────┐                        │
+│                    │  Service   │                        │
+│                    │  (İş Mantığı)│                       │
+│                    └─────┬──────┘                        │
+│              ┌───────────┼───────────┐                 │
+│              │           │           │                 │
+│        ┌─────▼────┐ ┌────▼────┐ ┌────▼─────┐           │
+│        │Repository│ │RestTemp.│ │  Event   │           │
+│        │  (JPA)   │ │(Nominatim)│ Publisher │           │
+│        └─────┬────┘ └─────────┘ └──────────┘           │
+└──────────────┼──────────────────────────────────────────┘
+               │
+┌──────────────▼──────────────────────────────────────────┐
+│              PostgreSQL (earthquakecheck şeması)         │
+└─────────────────────────────────────────────────────────┘
+```
+
+### 3.2 Tasarım Prensipleri
+
+- **Controller ince, Service kalın:** HTTP katmanı yalnızca istek/yanıt dönüşümü yapar; iş kuralları servis katmanındadır.
+- **DTO / Entity ayrımı:** API giriş-çıkış modelleri (`DTO` paketi) ile kalıcılık modelleri (`model` paketi) ayrılmıştır.
+- **Arayüz + implementasyon:** Servisler interface üzerinden tanımlanır (`EvaluationService` → `EvaluationServiceImpl`).
+- **Profil bazlı konfigürasyon:** `dev`, `prod` profilleri farklı güvenlik ve loglama ayarları kullanır.
+- **Stateless güvenlik:** Oturum tutulmaz; admin yetkisi `X-Admin-Token` başlığı ile sağlanır.
+
+### 3.3 Paket Yapısı
+
+```
+com.example.EarthquakeCheck
+├── EarthquakeCheckApplication.java    # Giriş noktası
+├── config/                            # Konfigürasyon
+│   ├── AsyncConfig.java               # Async thread pool
+│   ├── CorsProperties.java            # CORS ayarları
+│   ├── DatabaseInitializer.java       # Başlangıç verisi
+│   ├── ProductionSecurityValidator.java
+│   ├── RestTemplateConfig.java
+│   ├── WebConfig.java                 # CORS registry
+│   ├── ratelimit/                     # Rate limiting altyapısı
+│   └── security/                      # Spring Security
+├── controller/                        # REST uç noktaları
+├── DTO/                               # API veri transfer nesneleri
+├── entity/                            # Ek entity tanımları (PgaValue)
+├── event/                             # Domain olayları
+├── exception/                         # GlobalExceptionHandler
+├── model/                             # JPA entity'leri
+├── repository/                        # Spring Data JPA
+├── service/                           # İş mantığı arayüzleri
+│   └── impl/                          # Servis implementasyonları
+└── util/                              # Yardımcı sınıflar (XlsxFileValidator)
+```
+
+---
+
+## 4. Yazılımsal Katmanlar
+
+### 4.1 Controller Katmanı
+
+| Controller | Base Path | Açıklama |
+|------------|-----------|----------|
+| `BuildingController` | `/api/building` | Bina CRUD (admin) ve değerlendirme (herkese açık) |
+| `GeoLocationController` | `/api/geolocation` | Adres → koordinat |
+| `PGAController` | `/api/pga` | Konuma göre PGA sorgusu |
+| `ContactController` | `/api/contact` | İletişim mesajları (kullanıcı + admin) |
+| `ImportDataController` | `/api/import` | PGA XLSX içe aktarma (admin) |
+
+Tüm public endpoint'ler `@Valid` ile girdi doğrulaması kullanır; admin endpoint'leri Spring Security `ROLE_ADMIN` gerektirir.
+
+### 4.2 Service Katmanı
+
+| Servis | Sorumluluk |
+|--------|------------|
+| `EvaluationServiceImpl` | Deprem güvenlik skoru hesaplama, bina ve sonuç kaydı |
+| `NominatimGeocodingService` | OSM Nominatim ile adres geocoding |
+| `GeoLocationServiceImpl` | Geocoding servisini controller'a sunar |
+| `PGAServiceImpl` | Grid tabanlı PGA sorgusu ve en yakın koordinat bulma |
+| `ImportDataServiceImpl` | XLSX'ten toplu PGA import (paralel batch) |
+| `BuildingManagementServiceImpl` | Admin bina kayıt/güncelleme |
+| `ContactMessageServiceImpl` | İletişim mesajı CRUD, domain event yayını |
+| `AdminAuthorizationServiceImpl` | Admin token doğrulama |
+
+### 4.3 Repository Katmanı
+
+Spring Data JPA repository'leri:
+
+- `BuildingRepository` — bina kayıtları
+- `EvaluationResultRepository` — değerlendirme sonuçları
+- `PgaValueRepository` — PGA grid verisi; `findNearestCoordinate` native sorgu
+- `ContactMessageRepository` — iletişim mesajları (sayfalama destekli)
+
+### 4.4 Filtre ve Middleware Katmanı
+
+İstek işleme sırası (özet):
+
+1. `IpRateLimitingFilter` — IP bazlı istek sınırlama
+2. `AdminTokenAuthenticationFilter` — `X-Admin-Token` ile admin kimliği
+3. Spring Security `SecurityFilterChain` — endpoint yetkilendirme
+4. Controller → Service → Repository
+
+---
+
+## 5. Veri Modeli
+
+### 5.1 Veritabanı Şeması (Flyway)
+
+Şema adı: `earthquakecheck`
+
+| Tablo | Açıklama |
+|-------|----------|
+| `building` | Bina envanteri (adres, yıl, tip, kat, koordinat) |
+| `evaluation_result` | Değerlendirme sonuçları (`building_id` FK, cascade delete) |
+| `pga_value` | PGA grid verisi (lat, lon, dd1–dd4) |
+| `contact_messages` | İletişim formu mesajları (UUID PK, durum, zaman damgası) |
+
+Migrasyon dosyaları:
+
+- `V1__init_schema.sql` — temel tablolar
+- `V2__create_pga_value_table.sql` — PGA tablosu ve indeks
+- `V3__add_floor_count_to_building.sql` — kat sayısı alanı
+- `V4__create_contact_messages_table.sql` — iletişim tablosu
+- `V5__add_pga_lat_long_unique_constraint.sql` — PGA benzersizlik kısıtı
+
+### 5.2 Entity İlişkileri
+
+```
+Building (1) ──────< (N) EvaluationResult
+```
+
+`Building` ↔ `EvaluationResult` ilişkisi `@ManyToOne` / `@OneToMany` ile modellenmiştir. Her değerlendirme bir binaya bağlıdır ve veritabanında kalıcı olarak saklanır.
+
+---
+
+## 6. İş Mantığı ve Algoritmalar
+
+### 6.1 Deprem Güvenlik Değerlendirmesi
+
+`EvaluationServiceImpl.evaluateBuilding()` akışı:
+
+1. **Bina yaşı hesaplama:** `currentYear - yearBuilt`
+2. **Koordinat çözümleme:**
+   - İstekte `latitude`/`longitude` varsa doğrudan kullanılır
+   - Yoksa `address` → Nominatim geocoding
+   - Geocoding başarısızsa varsayılan koordinatlar (39.0, 35.0)
+3. **Bina kaydı:** `Building` entity veritabanına yazılır
+4. **Skor hesaplama:**
+   - `ageScore`: yaşa göre 5–30 puan
+   - `floorScore`: kat sayısına göre 5–20 puan
+   - `pgaFactor`: koordinat sinyaline dayalı simülasyon (1.0–1.8 arası)
+   - `rawScore = (ageScore + floorScore) * pgaFactor`
+   - `safetyGradePercentage = clamp(100 - rawScore, 0, 100)`
+5. **Risk sınıflandırması:**
+
+   | Güvenlik % | Risk Sınıfı |
+   |------------|-------------|
+   | ≥ 90 | A |
+   | ≥ 75 | B |
+   | ≥ 60 | C |
+   | ≥ 45 | D |
+   | ≥ 30 | E |
+   | < 30 | F |
+
+6. **Sonuç kaydı:** `EvaluationResult` entity olarak persist edilir
+
+> **Not:** PGA faktörü şu an harici PGA servisi yerine koordinat tabanlı simülasyon kullanır (`simulatePgaFactor`). Gerçek PGA entegrasyonu için `PGAService` ile bağlantı planlanmıştır (kodda TODO).
+
+### 6.2 Geocoding Algoritması
+
+`NominatimGeocodingService`:
+
+1. Adres normalizasyonu (Türkçe kısaltmalar: mah., cad., sk. vb.)
+2. Nominatim API çağrısı (`countrycodes=tr`, `accept-language=tr`)
+3. Aday sonuçlar için **eşleşme skoru** hesaplama:
+   - Token örtüşme oranı
+   - Kapı numarası bonusu/cezası
+   - `house`/`building` tipi bonusu
+4. En yüksek skorlu sonuç seçilir; `minMatchScore` eşiğinin altındaysa reddedilir
+5. Kararlar yapılandırılmış log ile kaydedilir (`geocodingDecision`)
+
+Eşik değeri ortam değişkeni ile ayarlanır: `GEOCODING_NOMINATIM_MIN_MATCH_SCORE` (varsayılan: `0.45`)
+
+### 6.3 PGA Sorgulama
+
+`PGAServiceImpl`:
+
+1. Gelen koordinatlar **0.1° grid**'e yuvarlanır
+2. Tam eşleşme `findByLatitudeAndLongitude` ile aranır
+3. Bulunamazsa `findNearestCoordinate` (Öklid mesafesi, native SQL) ile en yakın nokta döner
+4. Sonuç `PgaValueDTO` olarak API'ye sunulur
+
+### 6.4 PGA Veri İçe Aktarma
+
+`ImportDataServiceImpl`:
+
+- Apache POI ile XLSX okuma (max 500.000 satır, 10 MB güvenlik limiti)
+- Mevcut PGA tablosu `TRUNCATE` edilir
+- 1000'lik batch'ler halinde paralel `saveAll` (CPU çekirdek sayısı kadar thread)
+- Zip bomb koruması (`ZipSecureFile` limitleri)
+
+---
+
+## 7. API Uç Noktaları
+
+### 7.1 Herkese Açık
+
+| Method | Endpoint | Açıklama |
+|--------|----------|----------|
+| `POST` | `/api/building/evaluate` | Deprem güvenlik değerlendirmesi |
+| `POST` | `/api/geolocation/coordinates` | Adres → koordinat |
+| `GET` | `/api/pga/value?lat=&lon=` | PGA sorgusu (query param) |
+| `POST` | `/api/pga/value` | PGA sorgusu (JSON body) |
+| `POST` | `/api/contact/messages` | İletişim mesajı gönder |
+| `GET` | `/actuator/health` | Sağlık kontrolü |
+
+### 7.2 Admin (X-Admin-Token gerekli)
+
+| Method | Endpoint | Açıklama |
+|--------|----------|----------|
+| `POST` | `/api/building` | Bina kaydı oluştur |
+| `PUT` | `/api/building/{id}` | Bina güncelle |
+| `POST` | `/api/import/pga` | PGA XLSX içe aktar |
+| `GET` | `/api/contact/admin/messages` | Mesajları listele (sayfalı) |
+| `PATCH` | `/api/contact/admin/messages/{id}/read` | Mesajı okundu işaretle |
+
+### 7.3 Örnek Değerlendirme İsteği
+
 ```json
+POST /api/building/evaluate
 {
-  "yearBuilt": 1999,
-  "floorCount": 6
+  "yearBuilt": 1995,
+  "floorCount": 8,
+  "address": "Kadıköy Moda Caddesi No:15 İstanbul",
+  "buildingType": "betonarme"
 }
 ```
 
-## 5.3 Beklenen Response (Hedeflenen Yapi)
+### 7.4 Örnek Yanıt
+
 ```json
 {
-  "id": 1,
-  "result": "ORTA_RISK",
-  "message": "Bina icin guclendirme ve detayli muhendislik analizi onerilir."
+  "id": 42,
+  "riskClass": "C",
+  "message": "Orta duzey guvenlik. Detayli teknik inceleme planlanmali.",
+  "safetyGradePercentage": 68,
+  "evaluatedAt": "2026-07-05T18:30:00"
 }
 ```
 
-> Not: Mevcut implementasyonda servis `null` dondurdugu icin su an bu response uretilmez.
+---
+
+## 8. Güvenlik Mimarisi
+
+### 8.1 Kimlik Doğrulama
+
+- **Stateless oturum:** `SessionCreationPolicy.STATELESS`
+- **Admin token:** `X-Admin-Token` HTTP başlığı; `APP_ADMIN_TOKEN` ortam değişkeninden okunur
+- Geçerli token → `ROLE_ADMIN` yetkisi Spring Security context'e yazılır
+- CSRF koruması API için devre dışı (stateless REST)
+
+### 8.2 Yetkilendirme Matrisi
+
+| Kaynak | Erişim |
+|--------|--------|
+| Değerlendirme, geocoding, PGA, iletişim (POST) | Herkese açık |
+| Bina CRUD, import, admin iletişim | `ROLE_ADMIN` |
+| Swagger UI | Dev'de açık, prod'da kapalı |
+
+### 8.3 Üretim Güvenlik Doğrulaması
+
+`ProductionSecurityValidator` (`@Profile("prod")`) uygulama başlarken kontrol eder:
+
+- `APP_ADMIN_TOKEN` tanımlı ve varsayılan değerden farklı
+- Token en az 32 karakter
+- `DB_PASSWORD` tanımlı
+
+Bu kontroller başarısız olursa uygulama başlamaz.
+
+### 8.4 CORS
+
+- İzin verilen origin'ler `CORS_ALLOWED_ORIGINS` ile yapılandırılır
+- Dev: `http://localhost:3000`
+- Prod: `https://earthquakecheck.mehmeterenozden.com`
+- Credentials desteklenir (`allow-credentials=true`)
 
 ---
 
-## 6) Mevcut Ozellikler
-- Spring Boot tabanli REST API altyapisi
-- Katmanli mimari iskeleti (controller/service/repository)
-- H2 in-memory veritabani baglantisi
-- JPA entity/repository tanimlari
-- CORS acik endpoint
-- Test altyapisinin temel kurulumu
+## 9. Rate Limiting
+
+**Bucket4j** token bucket algoritması ile IP bazlı istek sınırlama uygulanır. Bucket'lar **Caffeine** önbelleğinde tutulur.
+
+### 9.1 Politika Türleri
+
+| Politika | Varsayılan Limit | Hedef Endpoint'ler |
+|----------|------------------|-------------------|
+| **STRICT** | 10 istek / dakika | `POST /api/building/evaluate` |
+| **RELAXED** | 60 istek / dakika | `/api/**` (genel) |
+| **CONTACT** | 5 istek / saat | `POST /api/contact/messages` |
+| **IMPORT** | 2 istek / saat | `POST /api/import/**` |
+
+### 9.2 Yanıt Başlıkları
+
+Limit aşıldığında `429 Too Many Requests` döner; yanıtta şu başlıklar bulunur:
+
+- `X-Rate-Limit-Limit`
+- `X-Rate-Limit-Remaining`
+- `X-Rate-Limit-Reset`
+- `Retry-After`
+
+Prod ortamında `CF-Connecting-IP` ve `X-Forwarded-For` başlıkları güvenilir proxy IP aralıklarından geliyorsa gerçek istemci IP'si olarak kullanılır.
 
 ---
 
-## 7) Eksik / Gelistirilmesi Gereken Ozellikler
-- `EvaluationServiceImpl` icinde deprem risk algoritmasinin gerceklenmesi
-- Sonucun repository uzerinden kalicilastirilmasi
-- Girdi validasyonu (`@NotNull`, `@Min`, `@Max` vb.)
-- Hata yonetimi (`@ControllerAdvice`, standard error response)
-- Birim testleri ve entegrasyon testlerinin yazilmasi
-- API dokumani (Swagger/OpenAPI) eklenmesi
+## 10. Hata Yönetimi
+
+`GlobalExceptionHandler` (`@RestControllerAdvice`) standart JSON hata yanıtları üretir:
+
+| Exception | HTTP Status | Açıklama |
+|-----------|-------------|----------|
+| `MethodArgumentNotValidException` | 400 | Alan bazlı validasyon hataları |
+| `HttpMessageNotReadableException` | 400 | Geçersiz JSON |
+| `ResponseStatusException` | Değişken | İş mantığı hataları |
+| `DataAccessException` | 503 | Veritabanı erişim hatası |
+| `Exception` | 500 | Beklenmeyen sunucu hatası |
+
+Tüm yanıtlar `timestamp`, `status`, `error`, `details` alanlarını içerir.
 
 ---
 
-## 8) Algoritmalar (Mevcut ve Hedeflenen)
+## 11. Test Altyapısı
 
-## 8.1 Mevcut Durum
-Kod tabaninda deprem riskini hesaplayan calisan bir algoritma **henuz yoktur**. Yalnizca algoritma eklenecegine dair yer tutucu yorum vardir.
+Proje kapsamlı test setine sahiptir:
 
-## 8.2 Hedeflenen Algoritma Bilesenleri
-Kod yorumuna gore planlanan akis:
-1. **PGA (Peak Ground Acceleration) verisi alma**
-2. **Siniflandirma**
-3. **Nihai degerlendirme**
-
-## 8.3 Onerilen Ornek Skorlama Algoritmasi
-Asagidaki yaklasim mevcut mimariye dogrudan uyarlanabilir:
-
-1. **Girdi Normalizasyonu**
-   - `yearBuilt` ve `floorCount` degerlerini aralik bazli puana cevir.
-2. **PGA Risk Katkisi**
-   - Konuma bagli PGA degerini risk puanina map et.
-3. **Toplam Risk Skoru**
-   - `riskScore = ageScore * w1 + floorScore * w2 + pgaScore * w3`
-4. **Esik Bazli Siniflandirma**
-   - 0-30: Dusuk
-   - 31-60: Orta
-   - 61-100: Yuksek
-5. **Aciklayici Mesaj Uretimi**
-   - Sonuca gore aksiyon metni don.
-
-## 8.4 Onerilen Algoritma Karmasikligi
-- Zaman karmasikligi: **O(1)** (sabit sayida ozellik ile hesaplama)
-- Alan karmasikligi: **O(1)**
-
-Bu nedenle API cagri basina performans maliyeti dusuktur.
+| Test Sınıfı | Kapsam |
+|-------------|--------|
+| `EvaluationServiceImplTest` | Değerlendirme algoritması birim testleri |
+| `BuildingRequestValidationTest` | DTO validasyon kuralları |
+| `BuildingSecurityIntegrationTest` | Güvenlik entegrasyonu |
+| `ContactSecurityIntegrationTest` | İletişim endpoint güvenliği |
+| `ImportSecurityIntegrationTest` | Import endpoint yetkilendirme |
+| `BuildingControllerRateLimitTest` | Rate limit davranışı |
+| `GeoLocationControllerValidationTest` | Geocoding girdi doğrulama |
+| `NominatimGeocodingServiceSmokeTest` | Geocoding servis smoke testi |
+| `RateLimitPolicyResolverTest` | Politika çözümleme |
+| `TrustedIpMatcherTest` | Proxy IP eşleştirme |
+| `ProductionSecurityValidatorTest` | Prod güvenlik doğrulama |
+| `AdminAuthorizationServiceImplTest` | Admin token doğrulama |
+| `XlsxFileValidatorTest` | Dosya validasyonu |
 
 ---
 
-## 9) Veri Modeli ve Veritabani Notlari
+## 12. Dağıtım Mimarisi
 
-## 9.1 `Building` Entity
-Potansiyel kullanim alanlari:
-- Bina envanteri olusturma
-- Konuma gore risk haritalama
-- Zaman icinde yeniden degerlendirme
+### 12.1 Docker Compose Topolojisi
 
-## 9.2 `EvaluationResult` Entity
-Mevcutta degerlendirme sonucunu tutmak icin uygun bir temel yapi:
-- `result`: risk sinifi
-- `message`: aciklayici yorum
+```
+┌─────────────────────────────────────────────────────┐
+│                  nginx_internal ağı                  │
+│  ┌──────────────┐         ┌──────────────────────┐  │
+│  │   frontend   │         │   earthquakecheck-app │  │
+│  │  (React SPA) │         │   (Spring Boot :8081) │  │
+│  └──────────────┘         └──────────┬───────────┘  │
+└──────────────────────────────────────┼───────────────┘
+                                       │
+                            ┌──────────▼───────────┐
+                            │  earthquakecheck-net   │
+                            │  ┌────────────────┐  │
+                            │  │ earthquakecheck-db│  │
+                            │  │ (PostgreSQL 15)  │  │
+                            │  └────────────────┘  │
+                            └──────────────────────┘
+```
 
-Gerekli olabilecek ek alanlar:
-- `score` (sayisal risk puani)
-- `evaluatedAt` (tarih-saat)
-- `buildingId` veya bina ozeti
-- `pgaValue`
+### 12.2 Dockerfile (Çok Aşamalı Derleme)
 
----
+1. **Builder:** `maven:3.9.9-eclipse-temurin-17-alpine` → `mvn package -Pproduction`
+2. **Runtime:** `eclipse-temurin:17-jre-alpine` → non-root `spring` kullanıcısı, port `8081`
 
-## 10) Uygulama Konfigurasyonu
-`application.properties`:
-- Uygulama adi: `EarthquakeCheck`
-- Port: `8081`
-- Veritabani: H2 in-memory
-- JPA schema stratejisi: `ddl-auto=update`
+### 12.3 Nginx Yönlendirme
 
-### Yorum
-Gelistirme asamasinda uygun, uretimde:
-- kalici veritabani (PostgreSQL/MySQL)
-- profile bazli ayarlar (`application-dev`, `application-prod`)
-- migration araci (Flyway/Liquibase) onerilir.
+- `location /api/` → `earthquakecheck-app:8081`
+- `location /` → `earthquakecheck-frontend:80`
+- `client_max_body_size 12m` (dosya yükleme için)
+- Cloudflare `CF-Connecting-IP` başlığı iletilir
 
----
+### 12.4 Deploy Script
 
-## 11) Guvenlik ve Operasyonel Notlar
-- Su an endpoint tum originlere acik (`*` CORS).
-- Kimlik dogrulama/yetkilendirme mekanizmasi yok.
-- Uretim ortami icin oneriler:
-  - Spring Security + JWT/OAuth2
-  - CORS origin sinirlama
-  - Rate limiting
-  - Request/response loglama ve gozlemlenebilirlik (Actuator + metrics)
+`deploy/scripts/server-deploy.sh` otomatik olarak:
 
----
-
-## 12) Test Stratejisi (Oneri)
-- **Birim testleri**
-  - `EvaluationServiceImpl` icin esik deger, sinir deger ve gecersiz girdi senaryolari
-- **Web katmani testleri**
-  - `@WebMvcTest` ile endpoint contract testleri
-- **Entegrasyon testleri**
-  - H2 ile repository + service birlikte test
-
-Kritik senaryolar:
-- Cok eski bina + yuksek kat + yuksek PGA => yuksek risk
-- Yeni bina + az kat + dusuk PGA => dusuk risk
-- Negatif yas/kat gibi gecersiz girdiler => 400 Bad Request
+1. `.env` dosyası oluşturur/doğrular
+2. Docker imajlarını derler ve servisleri başlatır
+3. Güvenlik checklist'ini curl ile çalıştırır
+4. PGA verisini admin token ile içe aktarır
+5. Frontend container'ını deploy eder
 
 ---
 
-## 13) Yol Haritasi (Oncelik Sirasi)
-1. `evaluateBuilding` algoritmasini calisir hale getirme
-2. Request validasyonu ve global hata yonetimi
-3. Sonuc kaydi (repository save)
-4. Test kapsaminda buyume
-5. OpenAPI dokumani
-6. Guvenlik katmani
-7. Harici PGA servis entegrasyonu
+## 13. Ortam Profilleri
+
+| Profil | Aktivasyon | Özellikler |
+|--------|------------|------------|
+| **dev** | Varsayılan (`SPRING_PROFILES_ACTIVE=dev`) | SQL logları, DEBUG seviyesi, Swagger açık, localhost PostgreSQL |
+| **prod** | Docker / `SPRING_PROFILES_ACTIVE=prod` | Swagger kapalı, INFO logları, güvenlik doğrulama, proxy IP güveni |
+
+### 13.1 Önemli Ortam Değişkenleri
+
+| Değişken | Açıklama |
+|----------|----------|
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL bağlantısı |
+| `APP_ADMIN_TOKEN` | Admin API token (min. 32 karakter) |
+| `CORS_ALLOWED_ORIGINS` | İzin verilen frontend origin'leri |
+| `GEOCODING_NOMINATIM_MIN_MATCH_SCORE` | Geocoding eşik değeri |
+| `RATE_LIMIT_*` | Rate limit kapasite, süre ve path ayarları |
+| `RATE_LIMIT_TRUSTED_PROXY_IPS` | Güvenilir proxy IP aralıkları |
 
 ---
 
-## 14) Son Degerlendirme
-`EarthquakeCheck` su anda dogru teknolojilerle baslatilmis, katmanli mimari prensiplerine uygun bir backend temelidir. Projenin en kritik eksigi, servis katmaninda algoritmanin henuz uygulanmamis olmasidir. Bu adim tamamlandiginda proje, deprem risk degerlendirmesi icin pratik bir API'ye donusebilir ve sonraki asamada veriye dayali daha gelismis analizlere genisletilebilir.
+## 14. Olay Tabanlı Mimari
 
+İletişim mesajı oluşturulduğunda `ContactMessageCreatedEvent` yayınlanır. Bu yapı, ileride e-posta bildirimi veya webhook entegrasyonu eklemek için genişletilebilir bir temel sağlar (`ApplicationEventPublisher`).
+
+---
+
+## 15. Bilinen Sınırlamalar ve Gelecek Geliştirmeler
+
+| Konu | Mevcut Durum | Hedef |
+|------|--------------|-------|
+| PGA entegrasyonu | Değerlendirmede simülasyon faktörü | `PGAService` ile gerçek PGA verisi |
+| Swagger | Prod'da kapalı | İsteğe bağlı internal erişim |
+| E-posta bildirimi | Event yayınlanıyor, handler yok | İletişim mesajı e-posta uyarısı |
+| Actuator | Yalnızca health endpoint | Metrik ve izleme genişletmesi |
+| Frontend | Ayrı repo | Bu dokümantasyon backend kapsamındadır |
+
+---
+
+## 16. Hızlı Başlangıç
+
+```bash
+# Geliştirme ortamı
+cp .env.example .env   # Değerleri doldurun
+mvn spring-boot:run
+
+# Üretim (Docker)
+docker compose --env-file .env up -d --build
+```
+
+API varsayılan port: **8081**
+
+Swagger UI (dev): `http://localhost:8081/swagger-ui/index.html`
+
+---
+
+*Son güncelleme: Temmuz 2026 — Proje mevcut kod tabanına göre hazırlanmıştır.*
