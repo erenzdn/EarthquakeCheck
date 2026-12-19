@@ -8,9 +8,6 @@ import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
@@ -28,8 +25,6 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class ImportDataServiceImpl implements ImportDataService {
 
-    private static final int BATCH_SIZE = 1000;
-    private static final int THREAD_COUNT = Runtime.getRuntime().availableProcessors();
     private static final int MAX_ROWS = 500_000;
     private static final long MAX_ENTRY_SIZE_BYTES = 10L * 1024 * 1024;
 
@@ -48,32 +43,18 @@ public class ImportDataServiceImpl implements ImportDataService {
         try {
             XlsxFileValidator.validate(file);
             List<PgaValue> pgaValues = readExcelFile(file);
-            pgaValueRepository.truncateAll();
-            savePgaValuesInBatches(pgaValues);
+            if (pgaValues.isEmpty()) {
+                throw new IllegalArgumentException("Excel dosyasinda PGA verisi yok.");
+            }
+            // Silme ve yazma ayni islemde: yazma yarida kalirsa eski veri korunur.
+            pgaValueRepository.deleteEverything();
+            pgaValueRepository.saveAll(pgaValues);
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (IOException ex) {
             log.error("Excel dosyasi okunurken hata olustu", ex);
             throw new RuntimeException("Excel dosyasi okunurken hata olustu.");
         }
-    }
-
-    private void savePgaValuesInBatches(List<PgaValue> pgaValues) {
-        ExecutorService executorService = Executors.newFixedThreadPool(THREAD_COUNT);
-        List<CompletableFuture<Void>> futures = new ArrayList<>();
-
-        for (int i = 0; i < pgaValues.size(); i += BATCH_SIZE) {
-            int endIndex = Math.min(i + BATCH_SIZE, pgaValues.size());
-            List<PgaValue> batch = pgaValues.subList(i, endIndex);
-
-            CompletableFuture<Void> future = CompletableFuture.runAsync(
-                    () -> pgaValueRepository.saveAll(batch), executorService);
-
-            futures.add(future);
-        }
-
-        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-        executorService.shutdown();
     }
 
     private List<PgaValue> readExcelFile(MultipartFile file) throws IOException {

@@ -82,7 +82,7 @@ class NominatimGeocodingServiceSmokeTest {
                 service.getCoordinatesFromAddress("Ankara Cankaya Ataturk Bulvari No 100");
 
         assertFalse(result.isPresent());
-        assertTrue(logsContain(appender, "decision=fallback_low_score"));
+        assertTrue(logsContain(appender, "decision=rejected_low_score"));
         assertTrue(logsContain(appender, "threshold=0.6"));
         server.verify();
     }
@@ -101,7 +101,7 @@ class NominatimGeocodingServiceSmokeTest {
         Optional<CoordinatePair> result = service.getCoordinatesFromAddress("xxxxxx-gecersiz-adres");
 
         assertFalse(result.isPresent());
-        assertTrue(logsContain(appender, "decision=fallback_no_result"));
+        assertTrue(logsContain(appender, "decision=rejected_no_result"));
         assertTrue(logsContain(appender, "threshold=0.45"));
         server.verify();
     }

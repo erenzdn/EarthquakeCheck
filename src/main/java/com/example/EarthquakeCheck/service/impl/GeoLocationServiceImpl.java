@@ -53,7 +53,8 @@ public class GeoLocationServiceImpl implements GeoLocationService {
 
             return new double[]{latitude, longitude};
         } catch (Exception e) {
-            log.warn("Geolocation resolve failed for address={}", address, e);
+            // Hata metni adresi ve API anahtarini iceren URL'yi tasiyabilir.
+            log.warn("Geolocation resolve failed. errorType={}", e.getClass().getSimpleName());
             return new double[]{0.0, 0.0};
         }
     }

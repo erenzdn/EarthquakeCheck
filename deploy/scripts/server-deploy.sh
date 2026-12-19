@@ -103,7 +103,23 @@ if ! docker compose --env-file "${ENV_FILE}" ps app | grep -q 'Up'; then
   fail "earthquakecheck-app ayaga kalkmadi."
 fi
 
-# --- 5) Guvenlik dogrulama checklist ---
+# --- 5) PGA verisi import ---
+if [[ -f "${PGA_FILE}" ]]; then
+  log "PGA import"
+  curl -sS -X POST "${API_BASE}/api/import/pga" \
+    -H "X-Admin-Token: ${ADMIN_TOKEN}" \
+    -F "file=@${PGA_FILE}" \
+    -w "\nPGA import HTTP %{http_code}\n" -o /tmp/pga-import-response.json || true
+  PGA_COUNT="$(docker exec earthquakecheck-db psql -U postgres -d earthquake_check -tAc "SELECT COUNT(*) FROM earthquakecheck.pga_value;" 2>/dev/null || echo 0)"
+  log "PGA kayit sayisi: ${PGA_COUNT}"
+  if [[ "${PGA_COUNT}" -eq 0 ]]; then
+    fail "PGA tablosu bos; veri olmadan degerlendirme calismaz. Import loglarini kontrol edin."
+  fi
+else
+  fail "${PGA_FILE} bulunamadi; veri olmadan degerlendirme calismaz."
+fi
+
+# --- 6) Guvenlik dogrulama checklist ---
 log "Guvenlik checklist (curl)"
 check_http() {
   local label="$1"
@@ -123,7 +139,7 @@ CHECK_FAILED=0
 check_http "POST /api/building/evaluate" "200" \
   -X POST "${API_BASE}/api/building/evaluate" \
   -H "Content-Type: application/json" \
-  -d '{"yearBuilt":2000,"floorCount":5,"address":"Test"}'
+  -d '{"yearBuilt":2000,"floorCount":5,"latitude":41.0,"longitude":29.0}'
 
 check_http "POST /api/import/pga (token yok)" "403" \
   -X POST "${API_BASE}/api/import/pga"
@@ -148,22 +164,6 @@ check_http "GET /api/contact/admin/messages (token var)" "200" \
 
 if [[ "${CHECK_FAILED}" -ne 0 ]]; then
   log "UYARI: Bazi guvenlik kontrolleri basarisiz (frontend/nginx henuz hazir olmayabilir)"
-fi
-
-# --- 6) PGA verisi import ---
-if [[ -f "${PGA_FILE}" ]]; then
-  log "PGA import"
-  curl -sS -X POST "${API_BASE}/api/import/pga" \
-    -H "X-Admin-Token: ${ADMIN_TOKEN}" \
-    -F "file=@${PGA_FILE}" \
-    -w "\nPGA import HTTP %{http_code}\n" -o /tmp/pga-import-response.json || true
-  PGA_COUNT="$(docker exec earthquakecheck-db psql -U postgres -d earthquake_check -tAc "SELECT COUNT(*) FROM earthquakecheck.pga_value;" 2>/dev/null || echo 0)"
-  log "PGA kayit sayisi: ${PGA_COUNT}"
-  if [[ "${PGA_COUNT}" -eq 0 ]]; then
-    log "UYARI: PGA tablosu bos; import loglarini kontrol edin"
-  fi
-else
-  log "UYARI: ${PGA_FILE} bulunamadi; PGA import atlandi"
 fi
 
 # --- 7) Frontend container ---

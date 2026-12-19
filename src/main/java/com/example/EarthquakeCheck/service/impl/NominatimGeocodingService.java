@@ -3,13 +3,9 @@ package com.example.EarthquakeCheck.service.impl;
 import com.example.EarthquakeCheck.service.GeocodingService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -56,7 +52,6 @@ public class NominatimGeocodingService implements GeocodingService {
             return Optional.empty();
         }
         String normalizedAddress = normalizeAddress(address);
-        String addressHash = hashAddress(normalizedAddress);
 
         URI requestUri = UriComponentsBuilder.fromUriString(nominatimBaseUrl)
                 .path("/search")
@@ -84,7 +79,7 @@ public class NominatimGeocodingService implements GeocodingService {
 
             List<NominatimResult> body = response.getBody();
             if (body == null || body.isEmpty()) {
-                logGeocodingDecision(addressHash, null, "fallback_no_result", null, null, true);
+                logGeocodingDecision(null, "rejected_no_result", null, null, true);
                 return Optional.empty();
             }
 
@@ -94,16 +89,15 @@ public class NominatimGeocodingService implements GeocodingService {
                     .max(Comparator.comparingDouble(ScoredResult::score));
 
             if (bestResult.isEmpty()) {
-                logGeocodingDecision(addressHash, null, "fallback_no_result", null, null, true);
+                logGeocodingDecision(null, "rejected_no_result", null, null, true);
                 return Optional.empty();
             }
 
             ScoredResult selectedResult = bestResult.get();
             if (selectedResult.score() < minMatchScore) {
                 logGeocodingDecision(
-                        addressHash,
                         selectedResult.score(),
-                        "fallback_low_score",
+                        "rejected_low_score",
                         selectedResult.candidate().type(),
                         selectedResult.candidate().className(),
                         true);
@@ -113,7 +107,6 @@ public class NominatimGeocodingService implements GeocodingService {
             double latitude = Double.parseDouble(selectedResult.candidate().lat());
             double longitude = Double.parseDouble(selectedResult.candidate().lon());
             logGeocodingDecision(
-                    addressHash,
                     selectedResult.score(),
                     "accepted",
                     selectedResult.candidate().type(),
@@ -122,31 +115,27 @@ public class NominatimGeocodingService implements GeocodingService {
             return Optional.of(new CoordinatePair(latitude, longitude));
         } catch (RestClientException | NumberFormatException ex) {
             log.warn(
-                    "geocodingDecision addressHash={} bestScore=null threshold={} decision=fallback_no_result selectedType=null selectedClass=null usedDefaultCoordinates=true errorType={}",
-                    addressHash,
+                    "geocodingDecision bestScore=null threshold={} decision=rejected_no_result selectedType=null selectedClass=null rejected=true errorType={}",
                     minMatchScore,
-                    ex.getClass().getSimpleName(),
-                    ex);
+                    ex.getClass().getSimpleName());
             return Optional.empty();
         }
     }
 
     private void logGeocodingDecision(
-            String addressHash,
             Double bestScore,
             String decision,
             String selectedType,
             String selectedClass,
-            boolean usedDefaultCoordinates) {
+            boolean rejected) {
         log.info(
-                "geocodingDecision addressHash={} bestScore={} threshold={} decision={} selectedType={} selectedClass={} usedDefaultCoordinates={}",
-                addressHash,
+                "geocodingDecision bestScore={} threshold={} decision={} selectedType={} selectedClass={} rejected={}",
                 bestScore,
                 minMatchScore,
                 decision,
                 selectedType,
                 selectedClass,
-                usedDefaultCoordinates);
+                rejected);
     }
 
     private boolean hasCoordinates(NominatimResult candidate) {
@@ -207,16 +196,6 @@ public class NominatimGeocodingService implements GeocodingService {
                 .replace("bul.", "bulvari")
                 .replaceAll("\\s+", " ")
                 .trim();
-    }
-
-    private String hashAddress(String normalizedAddress) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hashedBytes = digest.digest(normalizedAddress.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hashedBytes).substring(0, 12);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 algoritmasi bulunamadi", ex);
-        }
     }
 
     private record NominatimResult(

@@ -188,7 +188,7 @@ Spring Data JPA repository'leri:
 
 - `BuildingRepository` — bina kayıtları
 - `EvaluationResultRepository` — değerlendirme sonuçları
-- `PgaValueRepository` — PGA grid verisi; `findNearestCoordinate` native sorgu
+- `PgaValueRepository` — PGA grid verisi; yakındaki noktaların sorgusu
 - `ContactMessageRepository` — iletişim mesajları (sayfalama destekli)
 
 ### 4.4 Filtre ve Middleware Katmanı
@@ -239,32 +239,24 @@ Building (1) ──────< (N) EvaluationResult
 
 `EvaluationServiceImpl.evaluateBuilding()` akışı:
 
-1. **Bina yaşı hesaplama:** `currentYear - yearBuilt`
-2. **Koordinat çözümleme:**
-   - İstekte `latitude`/`longitude` varsa doğrudan kullanılır
-   - Yoksa `address` → Nominatim geocoding
-   - Geocoding başarısızsa varsayılan koordinatlar (39.0, 35.0)
-3. **Bina kaydı:** `Building` entity veritabanına yazılır
-4. **Skor hesaplama:**
-   - `ageScore`: yaşa göre 5–30 puan
-   - `floorScore`: kat sayısına göre 5–20 puan
-   - `pgaFactor`: koordinat sinyaline dayalı simülasyon (1.0–1.8 arası)
-   - `rawScore = (ageScore + floorScore) * pgaFactor`
-   - `safetyGradePercentage = clamp(100 - rawScore, 0, 100)`
-5. **Risk sınıflandırması:**
+1. **Koordinat çözümleme:** İstekte `latitude`/`longitude` varsa kullanılır, yoksa `address` Nominatim ile aranır. Adres bulunamazsa **422** döner; varsayılan konumla not verilmez.
+2. **Deprem tehlikesi:** Konuma en yakın tablo noktasının DD-2 (50 yılda aşılma olasılığı %10) en büyük yer ivmesi okunur. Tablo kapsamı dışında 422, tablo boşsa 503 döner.
+3. **Puan (`ScoringModel`):** `puan = 100 - (yıl + kat) * konum katsayısı`
 
-   | Güvenlik % | Risk Sınıfı |
-   |------------|-------------|
-   | ≥ 90 | A |
-   | ≥ 75 | B |
-   | ≥ 60 | C |
-   | ≥ 45 | D |
-   | ≥ 30 | E |
-   | < 30 | F |
+   | Yapım yılı | Düşülen | Kat sayısı | Düşülen |
+   |---|---|---|---|
+   | 1975 öncesi | 45 | 0–3 | 3 |
+   | 1975–1997 | 40 | 4–6 | 8 |
+   | 1998–2006 | 22 | 7–10 | 14 |
+   | 2007–2018 | 10 | 11 ve üstü | 20 |
+   | 2019 ve sonrası | 5 | | |
 
-6. **Sonuç kaydı:** `EvaluationResult` entity olarak persist edilir
+   Konum katsayısı 0,10 g ve altında 0,6; 0,60 g ve üstünde 1,4; arada doğrusal.
+4. **Harf notu:** ≥ 90 A, ≥ 75 B, ≥ 60 C, ≥ 45 D, ≥ 30 E, altı F.
+5. **Yanıt:** Not ile birlikte `yearPoints`, `floorPoints`, `locationPoints` ve `peakGroundAcceleration` döner. 100 ile üç etkinin toplamı puana eşittir.
+6. **Kayıt:** Yapım yılı, kat sayısı ve sonuç saklanır. Adres ve koordinat kaydedilmez, loglanmaz.
 
-> **Not:** PGA faktörü şu an harici PGA servisi yerine koordinat tabanlı simülasyon kullanır (`simulatePgaFactor`). Gerçek PGA entegrasyonu için `PGAService` ile bağlantı planlanmıştır (kodda TODO).
+> **Not:** Ağırlıklar temsilidir ve bir inşaat mühendisi tarafından onaylanmamıştır. Zemin sınıfı, sıvılaşma ve fay uzaklığı ayrıca hesaplanmaz.
 
 ### 6.2 Geocoding Algoritması
 
@@ -285,18 +277,14 @@ Eşik değeri ortam değişkeni ile ayarlanır: `GEOCODING_NOMINATIM_MIN_MATCH_S
 
 `PGAServiceImpl`:
 
-1. Gelen koordinatlar **0.1° grid**'e yuvarlanır
-2. Tam eşleşme `findByLatitudeAndLongitude` ile aranır
-3. Bulunamazsa `findNearestCoordinate` (Öklid mesafesi, native SQL) ile en yakın nokta döner
-4. Sonuç `PgaValueDTO` olarak API'ye sunulur
+0,1° aralıklı tabloda konumun çevresindeki noktalar sorgulanır ve en yakını döner.
 
 ### 6.4 PGA Veri İçe Aktarma
 
 `ImportDataServiceImpl`:
 
 - Apache POI ile XLSX okuma (max 500.000 satır, 10 MB güvenlik limiti)
-- Mevcut PGA tablosu `TRUNCATE` edilir
-- 1000'lik batch'ler halinde paralel `saveAll` (CPU çekirdek sayısı kadar thread)
+- Eski kayıtların silinmesi ve yenilerin yazılması tek işlemde yapılır; hata olursa eski veri kalır
 - Zip bomb koruması (`ZipSecureFile` limitleri)
 
 ---
@@ -526,7 +514,7 @@ Proje kapsamlı test setine sahiptir:
 
 | Konu | Mevcut Durum | Hedef |
 |------|--------------|-------|
-| PGA entegrasyonu | Değerlendirmede simülasyon faktörü | `PGAService` ile gerçek PGA verisi |
+| Puan ağırlıkları | Temsilî | Bir inşaat mühendisinin onayı |
 | Swagger | Prod'da kapalı | İsteğe bağlı internal erişim |
 | E-posta bildirimi | Event yayınlanıyor, handler yok | İletişim mesajı e-posta uyarısı |
 | Actuator | Yalnızca health endpoint | Metrik ve izleme genişletmesi |

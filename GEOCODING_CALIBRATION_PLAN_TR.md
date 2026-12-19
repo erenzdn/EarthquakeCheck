@@ -14,20 +14,19 @@ Bu not, `geocoding.nominatim.min-match-score` esigini olculebilir sekilde kalibr
 
 Structured log alanlari:
 
-- `addressHash` (PII-safe, SHA-256 kisaltilmis)
 - `bestScore`
 - `threshold`
-- `decision` (`accepted` | `fallback_low_score` | `fallback_no_result`)
+- `decision` (`accepted` | `rejected_low_score` | `rejected_no_result`)
 - `selectedType`
 - `selectedClass`
-- `usedDefaultCoordinates`
+- `rejected`
 
 Gunluk / haftalik raporlanacak KPI'lar:
 
 1. Toplam geocoding istegi
 2. `accepted` orani
-3. `fallback_low_score` orani
-4. `fallback_no_result` orani
+3. `rejected_low_score` orani
+4. `rejected_no_result` orani
 
 ## Manuel Ornekleme
 
