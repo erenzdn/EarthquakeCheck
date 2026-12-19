@@ -2,7 +2,7 @@
 
 ## 1. Proje Özeti
 
-**EarthquakeCheck**, bina bilgilerini (yapım yılı, kat sayısı, adres/koordinat) alarak deprem güvenliği açısından bir değerlendirme üreten bir **Spring Boot REST API** projesidir. TÜBİTAK kapsamında geliştirilmiştir.
+**EarthquakeCheck**, bina bilgilerini (yapım yılı, kat sayısı, adres/koordinat) alarak deprem güvenliği açısından bir değerlendirme üreten bir **Spring Boot REST API** projesidir. TÜBİTAK 2209-A programı kapsamında geliştirilmiştir.
 
 Uygulama şu temel işlevleri yerine getirir:
 
@@ -222,6 +222,7 @@ Migrasyon dosyaları:
 - `V3__add_floor_count_to_building.sql` — kat sayısı alanı
 - `V4__create_contact_messages_table.sql` — iletişim tablosu
 - `V5__add_pga_lat_long_unique_constraint.sql` — PGA benzersizlik kısıtı
+- `V6__widen_building_address.sql` — Adres sütunu 500 karakter
 
 ### 5.2 Entity İlişkileri
 
@@ -254,7 +255,7 @@ Building (1) ──────< (N) EvaluationResult
    Konum katsayısı 0,10 g ve altında 0,6; 0,60 g ve üstünde 1,4; arada doğrusal.
 4. **Harf notu:** ≥ 90 A, ≥ 75 B, ≥ 60 C, ≥ 45 D, ≥ 30 E, altı F.
 5. **Yanıt:** Not ile birlikte `yearPoints`, `floorPoints`, `locationPoints` ve `peakGroundAcceleration` döner. 100 ile üç etkinin toplamı puana eşittir.
-6. **Kayıt:** Yapım yılı, kat sayısı ve sonuç saklanır. Adres ve koordinat kaydedilmez, loglanmaz.
+6. **Kayıt:** Adres, koordinat, yapım yılı, kat sayısı ve sonuç veritabanında saklanır. Adres ve koordinat loglanmaz.
 
 > **Not:** Ağırlıklar temsilidir ve bir inşaat mühendisi tarafından onaylanmamıştır. Zemin sınıfı, sıvılaşma ve fay uzaklığı ayrıca hesaplanmaz.
 

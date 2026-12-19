@@ -48,7 +48,7 @@ public class EvaluationServiceImpl implements EvaluationService {
                 .message(buildRiskMessage(score.grade()))
                 .safetyGradePercentage(score.score())
                 .evaluatedAt(LocalDateTime.now())
-                .building(buildingRepository.save(toBuildingEntity(request)))
+                .building(buildingRepository.save(toBuildingEntity(request, location)))
                 .build());
         log.info("Bina degerlendirmesi olusturuldu. resultId={}, riskClass={}", savedResult.getId(), score.grade());
 
@@ -65,9 +65,12 @@ public class EvaluationServiceImpl implements EvaluationService {
                 .build();
     }
 
-    // Adres ve koordinat bilerek kaydedilmez; site ziyaretciye bunu soz veriyor.
-    private Building toBuildingEntity(BuildingRequest request) {
+    // Adres ve koordinat saklanir ama loglanmaz; sitedeki form ve SSS bunu ziyaretciye bildirir.
+    private Building toBuildingEntity(BuildingRequest request, CoordinatePair location) {
         Building building = new Building();
+        building.setAddress(request.getAddress());
+        building.setLatitude(location.latitude());
+        building.setLongitude(location.longitude());
         building.setFloorCount(request.getFloorCount());
         building.setBuildingType(request.getBuildingType());
         building.setYearBuilt(request.getYearBuilt());

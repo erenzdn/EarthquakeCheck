@@ -1,7 +1,6 @@
 package com.example.EarthquakeCheck.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
@@ -77,17 +76,17 @@ class EvaluationServiceImplTest {
     }
 
     @Test
-    void neverStoresAddressOrCoordinates() {
+    void storesAddressAndCoordinates() {
         acceptSaves();
         when(pgaService.getPGAValue(41.0, 29.0)).thenReturn(hazard(0.4));
 
-        evaluationService.evaluateBuilding(new BuildingRequest(2000, 5, "Gizli adres", "Konut", 41.0, 29.0));
+        evaluationService.evaluateBuilding(new BuildingRequest(2000, 5, "Moda Caddesi 12", "Konut", 41.0, 29.0));
 
         ArgumentCaptor<Building> saved = ArgumentCaptor.forClass(Building.class);
         verify(buildingRepository).save(saved.capture());
-        assertNull(saved.getValue().getAddress());
-        assertNull(saved.getValue().getLatitude());
-        assertNull(saved.getValue().getLongitude());
+        assertEquals("Moda Caddesi 12", saved.getValue().getAddress());
+        assertEquals(41.0, saved.getValue().getLatitude());
+        assertEquals(29.0, saved.getValue().getLongitude());
     }
 
     @Test
